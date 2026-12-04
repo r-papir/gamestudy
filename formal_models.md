@@ -137,3 +137,71 @@ class MechanicsB:
                     return
 
 ```
+
+
+**Latent state:** `current_dimension`
+
+**Locus:** exogenous (generated from outside the agent, i.e. environment)
+
+<details>
+  <summary>Define the transition function</summary>
+<br>
+
+Puzzle B is formally characterized as a partially observable, deterministic, finite labeled transition system
+$\mathcal{M} = (S, A, \delta, s_0, F, \Omega, O)$, instantiated per level by fixed parameters $\mathcal{L}$.
+
+**Level parameters $\mathcal{L}$ (static)**
+
+- $G \subset \mathbb{Z}^2$: walkable cells; $g \in G$: goal cell; $c_{goal} \in C$: goal frame color
+- $T_{tog} \subset G$: dimension-toggle tiles; $T_{dot} \subset G$: dotted-frame tiles (disjoint, and neither contains $g$)
+- $\varphi : T_{dot} \times D \to \lbrace \mathrm{dir}, \mathrm{col}, \varnothing \rbrace$: the function of each dotted frame in each dimension (**hidden from the agent**)
+- $\kappa_t = (\kappa_t[0], \dots, \kappa_t[n_t - 1]) \in C^{n_t}$: the color cycle of tile $t \in T_{dot}$
+
+**State:** $s = (p, c, x, d, k) \in S = G \times C \times X \times D \times K$
+
+- $p \in G$: avatar position; $c \in C$: avatar color
+- $x \in X = \lbrace H, V \rbrace$: `allowed_axes`, with $\bar{H} = V$, $\bar{V} = H$
+- $d \in D = \lbrace D1, D2 \rbrace$: `current_dimension` (**latent**), with $\bar{D1} = D2$, $\bar{D2} = D1$
+- $k = (k_t)_{t \in T_{dot}} \in K = \prod_{t} \mathbb{Z}_{n_t}$: current color-cycle index of each dotted frame
+- $s_0 = (p_0, c_0, x_0, d_0, k_0)$, all predetermined per level
+
+**Actions:** $A = \lbrace \uparrow, \downarrow, \leftarrow, \rightarrow \rbrace$, with enabled set
+$En(H) = \lbrace \leftarrow, \rightarrow \rbrace$, $En(V) = \lbrace \uparrow, \downarrow \rbrace$
+
+**Transition:** $\delta : S \times A \to S$. Let $p' = \mathrm{move}(p, a)$. Then
+
+```math
+\delta\big((p,c,x,d,k),\,a\big) =
+\begin{cases}
+(p,c,x,d,k) & \text{if } a \notin En(x) \quad \text{(input ignored)} \\
+(p,c,x,d,k) & \text{if } p' = p \quad \text{(blocked; no tile is entered)} \\
+\big(p',\ \mathrm{fx}_{p'}(c,x,d,k)\big) & \text{otherwise}
+\end{cases}
+```
+
+where the tile effect on entering $p'$ is
+
+```math
+\mathrm{fx}_{t}(c,x,d,k) =
+\begin{cases}
+(c,\ x,\ \bar{d},\ k) & t \in T_{tog} \\
+(c,\ \bar{x},\ d,\ k) & t \in T_{dot},\ \varphi(t,d) = \mathrm{dir} \\
+\big(\kappa_t[k_t],\ x,\ d,\ k[t \mapsto (k_t + 1) \bmod n_t]\big) & t \in T_{dot},\ \varphi(t,d) = \mathrm{col} \\
+(c,\ x,\ d,\ k) & \text{otherwise (plain cell, or } \varphi(t,d) = \varnothing)
+\end{cases}
+```
+
+$\varphi$ is evaluated at the pre-transition $d$; the avatar takes the tile's current color *before* the cycle index advances.
+
+**Win:** $F = \lbrace (p,c,x,d,k) \in S : p = g \wedge c = c_{goal} \rbrace$, absorbing. <br>
+Entering $g$ with $c \neq c_{goal}$ is an ordinary move with no effect. Because $c$ changes only on entering a dotted frame and $g \notin T_{dot}$,
+$s \in F$ is equivalent to `entering_goal`(pos) AND `avatar_color` = `goal_color`.
+
+**Observation:** $O : S \to \Omega$, $\ O(p,c,x,d,k) = \big(p,\ c,\ x,\ \mathrm{Vis}(d)\big)$, where
+$\mathrm{Vis}(d) = \lbrace t \in T_{dot} : \varphi(t,d) \neq \varnothing \rbrace$ is the set of dotted frames rendered in the current dimension.
+Neither $d$ nor $\varphi$ is observed directly.
+
+**Consequence of latency:** the agent holds a belief $b \subseteq D$ over the dimension. The effect of entering a dotted frame $t$ is
+predictable only when $\varphi(t,\cdot)$ is constant on $b$; otherwise the tile's function is an obligation that is resolved only by entering it
+(or by an observation that separates $D1$ from $D2$, e.g. $\mathrm{Vis}(D1) \neq \mathrm{Vis}(D2)$).
+</details>
