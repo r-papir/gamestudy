@@ -4,8 +4,8 @@ STEP-Bench harness: run a text-only model (e.g. a DeepSeek-R1 distill) on
 Puzzle 2 or Puzzle 3 of https://r-papir.github.io/gamestudy/ through a JSON
 matrix instead of pixels.
 
-How it works
-    1. Playwright opens the live puzzle page in a browser.
+How it works:
+    1. Playwright opens the live puzzle page in a browser. (Microsoft Playwright: https://playwright.dev/python/)
     2. Each turn the harness reads the grid off the page and turns it into a
        JSON matrix (see ENCODINGS below).
     3. The matrix, the model's own notes and the recent history go to the
@@ -14,9 +14,9 @@ How it works
        presses that key on the page and records what changed.
     5. Every turn is logged to runs/<run>/turns.jsonl.
 
-Requirements
-    Python 3.9+, `pip install playwright`, and either `playwright install
-    chromium` or an installed Chrome (`--browser-channel chrome`).
+Requirements:
+    Python 3.9+, `pip install playwright`, and `playwright install
+    chromium`
     The model is reached over any OpenAI-compatible /chat/completions
     endpoint (Ollama, vLLM, LM Studio, llama.cpp server, Together, ...).
 
@@ -27,6 +27,9 @@ Examples
     # run a model
     python stepbench_harness.py --puzzle 3 --model deepseek-r1:14b \
         --api-base http://localhost:11434/v1
+
+    # same run without the notes scratchpad
+    python stepbench_harness.py --puzzle 3 --model deepseek-r1:14b --scratchpad off
 
     # no model: random key presses, or a fixed key sequence
     python stepbench_harness.py --puzzle 2 --agent random
@@ -97,7 +100,7 @@ COLOR_NAMES = {
     "#d3d3d3": "grey",
     "#666666": "darkgrey",
     "#ddcc77": "yellow",
-    "#cc6677": "rose",
+    "#cc6677": "pink",
     "#add8e6": "blue",
     "#88ccee": "skyblue",
     "#44aa99": "teal",
@@ -136,7 +139,7 @@ KEYS
 {keys_help}
 
 MEMORY
-You will not remember this turn later. Only two things carry over to your next turn: the recent history shown below, and your own notes. Each turn, rewrite "notes" as your full current understanding: what each kind of cell seems to do, what you think the objective is, what you have ruled out, and what you plan to try next. Anything you leave out of notes is lost. Keep notes under {notes_limit} characters.
+{memory_help}
 
 REPLY FORMAT
 Think it through, then end your reply with one JSON object and nothing after it:
@@ -145,16 +148,36 @@ Think it through, then end your reply with one JSON object and nothing after it:
 CURRENT TURN
 Level counter: {level}
 Key presses so far: {total_presses} in total, {level_presses} on this level
-
-Your notes from last turn:
-{notes}
-
+{notes_block}
 Recent history (oldest first):
 {history}
 
 Current screen:
 {screen}
 """
+
+# --- SCRATCHPAD --------------------------------------------------------------
+# --scratchpad on  (default) the model keeps a "notes" field that is handed
+#                  back to it on the next turn.
+# --scratchpad off no notes: the recent-history lines are the model's only
+#                  memory. Everything else in the prompt is identical, so the
+#                  two conditions differ in this one thing.
+# This is separate from R1's own <think> reasoning, which happens inside a
+# single reply either way and is never carried between turns.
+
+MEMORY_WITH_SCRATCHPAD = (
+    "You will not remember this turn later. Only two things carry over to "
+    "your next turn: the recent history shown below, and your own notes. "
+    'Each turn, rewrite "notes" as your full current understanding: what '
+    "each kind of cell seems to do, what you think the objective is, what "
+    "you have ruled out, and what you plan to try next. Anything you leave "
+    "out of notes is lost. Keep notes under %d characters."
+)
+
+MEMORY_WITHOUT_SCRATCHPAD = (
+    "You will not remember this turn later. The only thing that carries over "
+    "to your next turn is the recent history shown below."
+)
 
 MATRIX_HELP = (
     'The screen is given as a JSON matrix "grid": a list of rows, top row '
@@ -222,13 +245,12 @@ def keys_help(keys: List[str], keys_per_turn: int) -> str:
     return text
 
 
-def reply_example(keys: List[str], keys_per_turn: int) -> str:
+def reply_example(keys: List[str], keys_per_turn: int, scratchpad: bool) -> str:
     options = " | ".join(keys)
+    notes = '"notes": "<your updated notes>", ' if scratchpad else ""
     if keys_per_turn == 1:
-        return '{"notes": "<your updated notes>", "action": "<%s>"}' % options
-    return (
-        '{"notes": "<your updated notes>", "actions": ["<%s>", ...]}' % options
-    )
+        return '{%s"action": "<%s>"}' % (notes, options)
+    return '{%s"actions": ["<%s>", ...]}' % (notes, options)
 
 
 def screen_json(obs: Dict[str, Any]) -> str:
@@ -250,19 +272,26 @@ def build_prompt(
     level_presses: int,
     keys_per_turn: int,
     notes_limit: int,
+    scratchpad: bool,
 ) -> str:
     keys = PUZZLES[puzzle]["keys"]
+    if scratchpad:
+        memory_help = MEMORY_WITH_SCRATCHPAD % notes_limit
+        notes_block = "\nYour notes from last turn:\n%s\n" % (notes or "(none yet)")
+    else:
+        memory_help = MEMORY_WITHOUT_SCRATCHPAD
+        notes_block = ""
     return PROMPT.format(
         size=len(obs["grid"]),
         on_screen_text=obs["on_screen_text"],
         encoding_help=encoding_help(puzzle, encoding, obs["legend"]),
         keys_help=keys_help(keys, keys_per_turn),
-        notes_limit=notes_limit,
-        reply_example=reply_example(keys, keys_per_turn),
+        memory_help=memory_help,
+        reply_example=reply_example(keys, keys_per_turn, scratchpad),
         level=obs["level"],
         total_presses=total_presses,
         level_presses=level_presses,
-        notes=notes or "(none yet)",
+        notes_block=notes_block,
         history="\n".join(history) if history else "(no key presses yet)",
         screen=screen_json(obs),
     )
@@ -372,13 +401,11 @@ def changes_text(changes: List[str], limit: int = 14) -> str:
 class PuzzleEnv:
     """The live puzzle page, driven through Playwright."""
 
-    def __init__(self, puzzle: str, encoding: str, site: str, headless: bool,
-                 channel: Optional[str], allow_upload: bool, settle_ms: int):
+    def __init__(self, puzzle: str, encoding: str, site: str, headless: bool, allow_upload: bool, settle_ms: int):
         self.puzzle = puzzle
         self.encoding = encoding
         self.url = site.rstrip("/") + "/" + PUZZLES[puzzle]["page"]
         self.headless = headless
-        self.channel = channel
         self.allow_upload = allow_upload
         self.settle_ms = settle_ms
         self._pw = None
@@ -392,8 +419,6 @@ class PuzzleEnv:
             sys.exit("Playwright is not installed. Run: pip install playwright")
         self._pw = sync_playwright().start()
         launch: Dict[str, Any] = {"headless": self.headless}
-        if self.channel:
-            launch["channel"] = self.channel
         self._browser = self._pw.chromium.launch(**launch)
         context = self._browser.new_context(viewport={"width": 1280, "height": 900})
         self.page = context.new_page()
@@ -714,6 +739,9 @@ def parse_args() -> argparse.Namespace:
                    help="re-asks when a reply has no usable action")
 
     g = p.add_argument_group("prompt")
+    g.add_argument("--scratchpad", default="on", choices=["on", "off"],
+                   help="on: the model keeps notes that are handed back each "
+                        "turn (default). off: recent history is its only memory.")
     g.add_argument("--history", type=int, default=15,
                    help="how many past key presses the model is shown")
     g.add_argument("--notes-limit", type=int, default=1200, help="characters")
@@ -731,8 +759,6 @@ def parse_args() -> argparse.Namespace:
     g = p.add_argument_group("browser")
     g.add_argument("--site", default=SITE)
     g.add_argument("--headed", action="store_true", help="show the browser window")
-    g.add_argument("--browser-channel", default=None,
-                   help='e.g. "chrome" to use the installed Chrome')
     g.add_argument("--settle-ms", type=int, default=80,
                    help="pause after each key press before reading the page")
     g.add_argument("--screenshots", action="store_true",
@@ -753,16 +779,17 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     keys = PUZZLES[args.puzzle]["keys"]
-    agent = {"llm": LLMAgent, "random": RandomAgent, "script": ScriptAgent}[args.agent](args, keys)
+    scratchpad = args.scratchpad == "on"
+    agent ={"llm": LLMAgent, "random": RandomAgent, "script": ScriptAgent}[args.agent](args, keys)
 
-    env = PuzzleEnv(args.puzzle, args.encoding, args.site, not args.headed,
-                    args.browser_channel, args.allow_upload, args.settle_ms)
+    env = PuzzleEnv(args.puzzle, args.encoding, args.site, not args.headed, args.allow_upload, args.settle_ms)
     env.open()
 
     run_dir = None
     turns_file = None
     if not args.print_prompt:
         label = re.sub(r"[^A-Za-z0-9._-]+", "-", args.model or args.agent)
+        label += "_pad-" + args.scratchpad
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         run_dir = Path(args.out) / ("puzzle%s_%s_%s" % (args.puzzle, label, stamp))
         run_dir.mkdir(parents=True)
@@ -800,7 +827,8 @@ def main() -> None:
 
             prompt = build_prompt(
                 args.puzzle, args.encoding, obs, notes, history[-args.history:],
-                total_presses, stats["presses"], args.keys_per_turn, args.notes_limit)
+                total_presses, stats["presses"], args.keys_per_turn, args.notes_limit,
+                scratchpad)
             if args.print_prompt:
                 print(prompt)
                 return
@@ -827,7 +855,7 @@ def main() -> None:
                     break
                 continue
             unusable_in_a_row = 0
-            if decision["notes"] is not None:
+            if scratchpad and decision["notes"] is not None:
                 notes = decision["notes"][:args.notes_limit]
 
             for key in decision["presses"]:
@@ -851,11 +879,12 @@ def main() -> None:
         stop_reason = "interrupted"
     finally:
         if run_dir is not None:
-            summary = {                        
+            summary = {
                 "puzzle": args.puzzle,
                 "model": args.model,
                 "agent": args.agent,
                 "encoding": args.encoding,
+                "scratchpad": args.scratchpad,
                 "stop_reason": stop_reason,
                 "turns": turn,
                 "key_presses": total_presses,
