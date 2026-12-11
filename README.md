@@ -16,4 +16,4 @@ Neurosymbolic approaches to artificial intelligence (AI) move beyond traditional
 
 ### For research inquiries, please email r.papirmeister@columbia.edu.
 
-#### To see the mechanics and win conditons for my puzzles, check out my [Pseudo Code](https://github.com/r-papir/gamestudy/blob/main/pseudo_code.md).
+#### To see the mechanics and win conditons for my puzzles, check out my [Pseudo Code](https://github.com/PapirmeisterRachel-Turing/gamestudy/blob/main/pseudo_code.md).

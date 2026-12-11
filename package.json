@@ -8,15 +8,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/r-papir/gamestudy.git"
+    "url": "git+https://github.com/PapirmeisterRachel-Turing/gamestudy.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/r-papir/gamestudy/issues"
+    "url": "https://github.com/PapirmeisterRachel-Turing/gamestudy/issues"
   },
-  "homepage": "https://github.com/r-papir/gamestudy#readme",
+  "homepage": "https://github.com/PapirmeisterRachel-Turing/gamestudy#readme",
   "dependencies": {
     "firebase": "^12.19.0"
   }

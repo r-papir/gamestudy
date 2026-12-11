@@ -10,8 +10,8 @@ const ALLOWED_ORIGINS = [
     'https://www.marksantolucito.com',
     'http://marksantolucito.com',
     'http://www.marksantolucito.com',
-    'https://r-papir.github.io',
-    'http://r-papir.github.io'
+    'https://papirmeisterrachel-turing.github.io',
+    'http://papirmeisterrachel-turing.github.io'
 ];
 
 /**

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 STEP-Bench harness: run a text-only model (e.g. a DeepSeek-R1 distill) on
-Puzzle 2 or Puzzle 3 of https://r-papir.github.io/gamestudy/ through a JSON
+Puzzle 2 or Puzzle 3 of https://papirmeisterrachel-turing.github.io/gamestudy/ through a JSON
 matrix instead of pixels.
 
 How it works:
@@ -55,7 +55,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # PUZZLES
 # =============================================================================
 
-SITE = "https://r-papir.github.io/gamestudy/"
+SITE = "https://papirmeisterrachel-turing.github.io/gamestudy/"
 
 PUZZLES = {
     "2": {
